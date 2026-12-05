@@ -1,0 +1,4 @@
+# gmk68flash: let logged-in users talk to the GMK68 / P75 firmware and bootloaders.
+# Install: sudo cp 50-gmk68flash.rules /etc/udev/rules.d/ && sudo udevadm control --reload && replug
+KERNEL=="hidraw*", ATTRS{idVendor}=="36b0", ATTRS{idProduct}=="3057|3013|302b|33ff", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="ffff", ATTRS{idProduct}=="fa2f", TAG+="uaccess"

@@ -1,0 +1,42 @@
+[
+  {
+    "path": "/sys/bus/usb/devices/8-4",
+    "sysname": "8-4",
+    "vid": 14000,
+    "pid": 13311,
+    "mode": "vendor-bootloader",
+    "manufacturer": "RDMCTMZT",
+    "product": "Wireless 2.4G Dongle",
+    "busnum": 8,
+    "devnum": 4,
+    "interfaces": [
+      {
+        "name": "8-4:1.0",
+        "cls": "03",
+        "subcls": "01",
+        "proto": "01",
+        "driver": "usbhid",
+        "endpoints": [
+          {
+            "address": "02",
+            "type": "Interrupt",
+            "max_packet": "0040",
+            "interval": "1ms"
+          },
+          {
+            "address": "81",
+            "type": "Interrupt",
+            "max_packet": "0040",
+            "interval": "1ms"
+          }
+        ],
+        "hidraw": [
+          {
+            "node": "/dev/hidraw12",
+            "report_descriptor": "0600ff0901a101853f0901150026ff00953f750881020901953f9102c0"
+          }
+        ]
+      }
+    ]
+  }
+]
