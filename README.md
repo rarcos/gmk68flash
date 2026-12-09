@@ -3,7 +3,8 @@
 A Linux USB flashing utility for the GMK68 (36b0:3057). It writes firmware in the vendor update format (a 128-byte
 `INGCHIPS` header followed by the app image), for example the P75 port's update file or a stock GMK68 firmware.
 It is a single Python 3 file. Flashing through the vendor bootloader needs nothing beyond the standard library;
-only the ROM-loader path needs `pyusb` and libusb-1.0.
+only the ROM-loader USB path needs `pyusb` and libusb-1.0. `swd_dump.py` backs up the whole flash over SWD (needs pyOCD and a
+debug probe; a Raspberry Pi Pico works), which is the recovery route that works on the GMK68: see [RECOVERY.md](RECOVERY.md).
 
 > **AI disclaimer.** This tool was developed with the help of AI (Anthropic's Claude), and so was this README. That includes
 > decoding the vendor protocols from the firmware and the updater, writing the code, and testing on one keyboard. Read and
@@ -17,6 +18,8 @@ only the ROM-loader path needs `pyusb` and libusb-1.0.
 ./gmk68flash.py flash FIRMWARE.bin --dry-run   # validate the file and enter the bootloader, stop before writing
 ./gmk68flash.py flash FIRMWARE.bin             # flash it
 ./gmk68flash.py dump                       # ROM loader only: back up the whole flash (read-only)
+./gmk68flash.py dump --serial /dev/ttyUSB0 # same, through the ROM loader's UART (needs its TX pin, GPIO1)
+python3 swd_dump.py dump                   # back up the whole flash over SWD (read-only; works on the GMK68)
 ./gmk68flash.py selftest --p75 P75_APP.bin
 ```
 
@@ -88,7 +91,9 @@ from the header.
 Devices that speak the INGCHIPS ISP protocol (bulk EP 0x01/0x82) are flashed with that instead. That includes the ING916 ROM loader
 FFFF:FA2F, the hardware recovery route, which is entered by a boot strap on the chip, not by software. That path erases only the app area,
 writes, reads every page back, and launches. `dump` reads the whole 512 KB flash through the same protocol (read-only, twice, saved only
-if both reads match). [RECOVERY.md](RECOVERY.md) explains how to enter the ROM loader on a GMK68.
+if both reads match), over USB or, with `--serial`, over the ROM loader's UART. On the GMK68 neither works: the ROM loader's USB doesn't
+enumerate on Linux, and its UART TX is on a pin no socket reaches. `swd_dump.py` reads the flash over SWD instead, while the ROM loader
+holds the chip. [RECOVERY.md](RECOVERY.md) has the whole procedure.
 
 `decode CAPTURE` still prints `[Transport]`/`[CMD]` traffic from a usbmon pcap, if you ever want to compare with a real vendor update.
 
@@ -110,19 +115,21 @@ Other safeguards:
 | Stage 1: jump to bootloader | **Tested on your keyboard**: answered OK, re-enumerated as 36b0:33ff |
 | Bootloader transport check | **Tested on your keyboard** |
 | Vendor IAP (A0/A1/A4) | **Flashed your keyboard on 2026-12-05** with the P75 port's update file: header, 341 blocks and finish all OK; it came back as 36b0:3057 "PMO P75 Gaming Keyboard", VIA protocol 0x0C, 4 layers, updater channel present |
-| ROM loader (FFFF:FA2F) path | SDK protocol. Not tried on hardware. Procedure and strap locations in [RECOVERY.md](RECOVERY.md) |
-| `dump` | Tested against a simulated ROM loader only |
+| Entering the ROM loader | **Tested on your keyboard** (GPIO0 strap + RS pad), see [RECOVERY.md](RECOVERY.md) |
+| ROM loader over USB (FFFF:FA2F) | **Fails on your keyboard**: never enumerates on Linux (error -71 / -32), on any port or hub |
+| `dump --serial` (ROM loader UART) | Tested against a simulated ROM loader; on the GMK68 the ROM's TX (GPIO1) isn't reachable |
+| `swd_dump.py` (SWD backup) | **Backed up your keyboard on 2026-12-09** with a Pico running debugprobe: 512 KB, two identical reads, app area identical to the P75 3057 image |
+| Restoring over SWD | Not done yet |
 
 To leave the bootloader without flashing, unplug and replug the keyboard. The jump uses a RAM flag, so a power cycle boots the firmware.
 
 ## Before the first real flash
 
-* **There is no backup of your keyboard's current 3057 firmware.** The bootloader offers no read-out. If the port misbehaves but still enumerates,
-  you can get back to *a* stock firmware: `gmk68flash.py flash STOCK.bin`, or the vendor exe while the keyboard is in the
-  bootloader. That is V102 for 3013, not necessarily what your board shipped with.
+* **Back up first.** The bootloader offers no read-out; `swd_dump.py` does (whole flash, platform and bootloader included), see
+  [RECOVERY.md](RECOVERY.md). If the port misbehaves but still enumerates, you can get back to *a* stock firmware:
+  `gmk68flash.py flash STOCK.bin`, or the vendor exe while the keyboard is in the bootloader.
 * **If the port doesn't boot far enough to show up on USB, there is no software way back into the bootloader.** Recovery then needs the
-  ROM loader (boot strap) or SWD. [RECOVERY.md](RECOVERY.md) shows where the straps are and how to test the path; it also takes the
-  backup the bootloader can't.
+  ROM loader strap and SWD. Reading over SWD works; **writing over SWD isn't set up yet**, so the path isn't proven.
 * **Don't unplug during the write.** If a block fails, the tool tells you to re-run it while the bootloader is still running.
 
 ## TODO

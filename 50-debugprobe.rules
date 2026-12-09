@@ -1,0 +1,4 @@
+# Raspberry Pi debugprobe (CMSIS-DAP), for pyOCD/OpenOCD without root.
+# Install: sudo cp 50-debugprobe.rules /etc/udev/rules.d/ && sudo udevadm control --reload && replug
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000c", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000c", TAG+="uaccess"

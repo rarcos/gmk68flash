@@ -34,6 +34,7 @@ import os
 import select
 import struct
 import sys
+import termios
 import time
 
 APP_VID = 0x36B0
@@ -368,6 +369,67 @@ class IngUsb:
         self.dev.write(self.OUT_EP, bytes(buf), self.TIMEOUT)
 
 
+class IngUart:
+    """The ROM loader's UART download mode (GPIO0 high and GPIO15 low at reset), per icsdw916.intf_uart and
+    flash_dump.py in the INGCHIPS SDK: 115200 8N1; after reset the ROM sends 'UartBurnStart916\\n'; commands are
+    7 ASCII bytes plus arguments; answers are 6 bytes ('#$ack\\n', '#$lck\\n', ...); '#$fsh2u' + address returns one
+    256-byte page with no framing. UART0 is TX = GPIO2, RX = GPIO3 (SDK example mesh-light)."""
+    PAGE = 256
+    HELLO = b'UartBurnStart916\n'
+
+    def __init__(self, port):
+        self.port = port
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        a = termios.tcgetattr(self.fd)
+        a[0] = 0                                             # iflag: raw
+        a[1] = 0                                             # oflag
+        a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL  # 8N1, no flow control
+        a[3] = 0                                             # lflag: raw
+        a[4] = a[5] = termios.B115200
+        a[6][termios.VMIN], a[6][termios.VTIME] = 0, 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, a)
+        termios.tcflush(self.fd, termios.TCIOFLUSH)
+
+    def close(self):
+        os.close(self.fd)
+
+    def _read(self, n, timeout):
+        buf, end = bytearray(), time.time() + timeout
+        while len(buf) < n:
+            left = end - time.time()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                break
+            buf += os.read(self.fd, n - len(buf))
+        return bytes(buf)
+
+    def wait_hello(self, timeout):
+        """Wait for the ROM's hello. Returns (True, b'') or (False, whatever else arrived)."""
+        acc, end = b'', time.time() + timeout
+        while time.time() < end:
+            acc = (acc + self._read(1, max(0.0, min(0.5, end - time.time())))) [-4096:]
+            if acc.endswith(self.HELLO):
+                time.sleep(0.05)
+                termios.tcflush(self.fd, termios.TCIFLUSH)
+                return True, b''
+        return False, acc
+
+    def _cmd(self, cmd, n=6, timeout=1.0):
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+        os.write(self.fd, cmd)
+        termios.tcdrain(self.fd)
+        return self._read(n, timeout)
+
+    def handshake(self):
+        """Read-only: '#$state' must answer lck/ulk."""
+        r = self._cmd(b'#$state')
+        if r[:5] not in (b'#$lck', b'#$ulk'):
+            return None, 'unexpected answer %r' % r
+        return r[:5] == b'#$lck', 'ok'
+
+    def read_page(self, addr):
+        return self._cmd(b'#$fsh2u' + addr.to_bytes(4, 'little'), self.PAGE, 2.0)
+
+
 # ---------------------------------------------------------------------------------------------
 # stage 2, vendor bootloader 36b0:33FF (IAP over [Transport]), decoded from the vendor updater
 # "MANBUMAO M68-机械键盘-V102.exe" (FUN_14000d1f0 state machine, FUN_14000d070 block builder,
@@ -633,20 +695,34 @@ def do_dump(args):
     start, end = args.start, args.end
     if not (FLASH_BASE <= start < end <= FLASH_END and start % IngUsb.PAGE == 0 and end % IngUsb.PAGE == 0):
         raise SystemExit('--start/--end must be 256-byte aligned within 0x%08X-0x%08X' % (FLASH_BASE, FLASH_END))
-    rom = [x for x in usb_devices() if x['mode'] == 'rom-isp']
-    if not rom:
-        raise SystemExit('no ING916 ROM loader (FFFF:FA2F) present; RECOVERY.md explains how to enter it')
-    d = rom[0]
-    print('ROM loader: %s %04x:%04x "%s" "%s"' % (d['sysname'], d['vid'], d['pid'], d['manufacturer'], d['product']))
-    ing = IngUsb(d)
+    # Read-only: no '#$fshst' (it configures the flash chip, and INGCHIPS's own flash_dump.py reads without it).
+    if args.serial:
+        ing = IngUart(args.serial)
+        print('listening on %s at 115200 baud. Now reset the keyboard into the ROM loader: GPIO0 strap on,' % args.serial)
+        print('GPIO15 strap OFF, tap RS to GND. Waiting up to %d s for the ROM\'s hello...' % args.wait)
+        ok, got = ing.wait_hello(args.wait)
+        if not ok:
+            ing.close()
+            if got:
+                raise SystemExit('no hello, but %d bytes arrived: %r\n(garbage means a wrong baud rate or a noisy '
+                                 'line; check GND)' % (len(got), got[-64:]))
+            raise SystemExit('nothing arrived: check adapter RX -> GPIO2 (Ins/Del/PgUp column), GND, and the GPIO0 strap')
+        print('ROM loader answered on %s' % args.serial)
+    else:
+        rom = [x for x in usb_devices() if x['mode'] == 'rom-isp']
+        if not rom:
+            raise SystemExit('no ING916 ROM loader (FFFF:FA2F) present; RECOVERY.md explains how to enter it '
+                             '(or use --serial)')
+        d = rom[0]
+        print('ROM loader: %s %04x:%04x "%s" "%s"' % (d['sysname'], d['vid'], d['pid'], d['manufacturer'], d['product']))
+        ing = IngUsb(d)
     try:
         locked, why = ing.handshake()
         if locked is None:
-            raise SystemExit('the ROM loader did not answer the INGCHIPS handshake (%s); nothing was read' % why)
+            raise SystemExit('the ROM loader did not answer the INGCHIPS handshake (%s); nothing was read%s' %
+                             (why, '\n(over serial: check adapter TX -> GPIO3, the Up/Down column)' if args.serial else ''))
         if locked:
             raise SystemExit('flash is read-protected; nothing was read')
-        if not ing.set_flash_qspi():
-            raise SystemExit('flash setup (#$fshst) failed; nothing was read')
         reads = []
         for n in (1, 2):
             buf = bytearray()
@@ -1029,6 +1105,9 @@ def main():
     dm = sub.add_parser('dump')
     dm.add_argument('--start', type=lambda x: int(x, 16), default=FLASH_BASE, help='first address (hex)')
     dm.add_argument('--end', type=lambda x: int(x, 16), default=FLASH_END, help='end address, exclusive (hex)')
+    dm.add_argument('--serial', metavar='TTY', help='use the ROM loader\'s UART mode through a 3.3 V serial adapter '
+                    '(e.g. /dev/ttyUSB0) instead of USB')
+    dm.add_argument('--wait', type=int, default=120, help='with --serial: seconds to wait for the ROM\'s hello')
     f = sub.add_parser('flash')
     f.add_argument('file')
     f.add_argument('--yes', action='store_true', help='do not ask for confirmation')
