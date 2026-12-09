@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Talk to the GMK68's QMK firmware over the VIA raw HID interface (usage page 0xFF60).
+
+  via_test.py info                 protocol version, layer count, firmware version
+  via_test.py dump                 the whole dynamic keymap, decoded, compared with keymaps/via/keymap.c
+  via_test.py get L R C            one keycode
+  via_test.py set L R C KEYCODE    write one keycode (hex like 0x0004 or a name like KC_A), then read it back
+  via_test.py matrix SECONDS       print the live switch matrix whenever it changes (needs a VIA_INSECURE build;
+                                   otherwise QMK answers all zeros)
+
+Keycode names and the expected keymap come from a QMK tree: $QMK_HOME, else ../qmk_firmware next to this script.
+Needs read/write access to the keyboard's /dev/hidraw* (the desktop session usually has it).
+"""
+import glob, os, re, select, sys, time
+
+QMK = os.environ.get('QMK_HOME') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'qmk_firmware')
+ROWS, COLS = 5, 17
+
+def keycode_names():
+    names = {}
+    if not os.path.exists(QMK + '/quantum/keycodes.h'):
+        sys.exit('QMK tree not found at %s: set QMK_HOME' % QMK)
+    for line in open(QMK + '/quantum/keycodes.h'):
+        m = re.match(r'\s+([A-Z][A-Z0-9_]*)\s*=\s*(0x[0-9A-Fa-f]+|[A-Z][A-Z0-9_]*)\s*,', line)
+        if m:
+            v = m.group(2)
+            names[m.group(1)] = int(v, 16) if v.startswith('0x') else names.get(v)
+    return names
+
+NAMES = keycode_names()
+BYVAL = {}
+for n, v in NAMES.items():
+    if v is not None and (v not in BYVAL or (n.startswith('KC_') and len(n) < len(BYVAL[v]))):
+        BYVAL[v] = n
+
+def name(v):
+    if 0x5220 <= v <= 0x523F:
+        return 'MO(%d)' % (v - 0x5220)
+    return BYVAL.get(v, '0x%04X' % v)
+
+def open_via():
+    for h in sorted(glob.glob('/sys/class/hidraw/hidraw*')):
+        ue = open(h + '/device/uevent').read().upper()
+        if '36B0' in ue and '3057' in ue:
+            rd = open(h + '/device/report_descriptor', 'rb').read()
+            if b'\x06\x60\xff' in rd:
+                return os.open('/dev/' + os.path.basename(h), os.O_RDWR)
+    sys.exit('no VIA interface found on 36b0:3057 (is the VIA build flashed?)')
+
+FD = None
+
+def cmd(*b):
+    global FD
+    if FD is None:
+        FD = open_via()
+    msg = bytes(b) + bytes(32 - len(b))
+    os.write(FD, b'\x00' + msg)
+    end = time.time() + 1.0
+    while time.time() < end:
+        if select.select([FD], [], [], 0.1)[0]:
+            r = os.read(FD, 64)
+            if r[0] == msg[0]:
+                return r
+    sys.exit('no answer to command 0x%02X' % b[0])
+
+def expected_keymap():
+    src = open(QMK + '/keyboards/zuoya/gmk68/keymaps/via/keymap.c').read()
+    import json
+    info = json.load(open(QMK + '/keyboards/zuoya/gmk68/keyboard.json'))
+    layout = info['layouts']['LAYOUT_65_ansi']['layout']
+    layers = []
+    for body in re.findall(r'LAYOUT_65_ansi\((.*?)\n\s*\)', src, re.S):
+        toks = [t.strip() for t in re.sub(r'//[^\n]*', '', body).replace('\n', ' ').split(',') if t.strip()]
+        km = {}
+        for key, tok in zip(layout, toks):
+            km[tuple(key['matrix'])] = tok
+        layers.append(km)
+    return layers
+
+ALIASES = {'_______': 'KC_TRANSPARENT', 'XXXXXXX': 'KC_NO'}
+
+def tok_value(tok):
+    tok = ALIASES.get(tok, tok)
+    m = re.match(r'MO\((\d+)\)', tok)
+    if m:
+        return 0x5220 + int(m.group(1))
+    if tok in NAMES:
+        return NAMES[tok]
+    for pre in ('KC_',):
+        if pre + tok in NAMES:
+            return NAMES[pre + tok]
+    return None
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] == 'info':
+        r = cmd(0x01); print('VIA protocol version %d' % (r[1] << 8 | r[2]))
+        r = cmd(0x11); print('layers %d' % r[1])
+        r = cmd(0x02, 0x04); print('firmware version 0x%08X' % int.from_bytes(r[2:6], 'big'))
+        r = cmd(0x02, 0x01); print('uptime %d ms' % int.from_bytes(r[2:6], 'big'))
+    elif a[0] == 'dump':
+        layers = cmd(0x11)[1]
+        total = layers * ROWS * COLS * 2
+        buf = b''
+        while len(buf) < total:
+            n = min(28, total - len(buf))
+            r = cmd(0x12, len(buf) >> 8, len(buf) & 0xFF, n)
+            buf += r[4:4 + n]
+        exp = expected_keymap()
+        bad = 0
+        for L in range(layers):
+            used = [(r, c) for r in range(ROWS) for c in range(COLS)]
+            for (r, c) in used:
+                v = int.from_bytes(buf[(L * ROWS * COLS + r * COLS + c) * 2:][:2], 'big')
+                want = exp[L].get((r, c)) if L < len(exp) else None
+                wv = tok_value(want) if want else None
+                if want is not None and wv != v:
+                    bad += 1
+                    print('  layer %d [%d,%d]: keyboard %s, keymap.c %s' % (L, r, c, name(v), want))
+            print('layer %d: %s' % (L, ' '.join(name(int.from_bytes(buf[(L * ROWS * COLS + i) * 2:][:2], 'big'))
+                                               for i in range(8)) + ' ...'))
+        print('%d of the keymap.c positions differ' % bad)
+    elif a[0] == 'get':
+        L, R, C = map(int, a[1:4])
+        r = cmd(0x04, L, R, C); print('layer %d [%d,%d] = %s' % (L, R, C, name(r[4] << 8 | r[5])))
+    elif a[0] == 'set':
+        L, R, C = map(int, a[1:4])
+        v = int(a[4], 16) if a[4].startswith('0x') else NAMES[a[4]]
+        cmd(0x05, L, R, C, v >> 8, v & 0xFF)
+        r = cmd(0x04, L, R, C); print('layer %d [%d,%d] set to %s, reads back %s' % (L, R, C, name(v), name(r[4] << 8 | r[5])))
+    elif a[0] == 'matrix':
+        end, prev = time.time() + float(a[1]), None
+        while time.time() < end:
+            r = cmd(0x02, 0x03, 0x00)                  # value id, row offset
+            rows = []
+            for i in range(ROWS):
+                b = r[3 + i * 3: 6 + i * 3]                 # after cmd, id, offset: 3 bytes per row (17 columns), big-endian
+                rows.append(int.from_bytes(b, 'big'))
+            pressed = [(i, c) for i in range(ROWS) for c in range(COLS) if rows[i] >> c & 1]
+            if pressed != prev:
+                print('%s pressed: %s' % (time.strftime('%T'), ' '.join('[%d,%d]' % p for p in pressed) or '-'), flush=True)
+                prev = pressed
+            time.sleep(0.05)
+
+if __name__ == '__main__':
+    main()
