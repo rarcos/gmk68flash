@@ -18,6 +18,9 @@ Commands:
     bootloader              ask the running firmware to jump to its USB bootloader, then probe it
     blprobe                 check (read-only) that the bootloader answers the [Transport] layer
     decode CAPTURE          print [Transport]/[CMD] traffic from a usbmon pcap/pcapng of a vendor update
+    dump [-o FILE] [--start A] [--end A]
+                            read-only backup of the whole flash through the ING916 ROM loader (FFFF:FA2F),
+                            read twice and saved only if both reads match (see RECOVERY.md)
     flash FILE [--yes] [--dry-run] [--no-launch]
                             flash a firmware image (vendor update file with INGCHIPS header, or raw
                             app image for 0x02027000)
@@ -25,6 +28,7 @@ Commands:
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
 import select
@@ -37,6 +41,8 @@ APP_PIDS = {0x3057: 'GMK68 (36b0:3057)', 0x3013: 'GMK68/M68 stock V102 (36b0:301
 VENDOR_BL_PID = 0x33FF                 # the keyboard's own USB bootloader (VID not known; matched on PID)
 ROM_ISP = (0xFFFF, 0xFA2F)             # ING916 ROM USB download mode (entered by boot strap, not by software)
 
+FLASH_BASE, FLASH_END = 0x02000000, 0x02080000   # 512 KB on-chip flash
+PLATFORM_BASE = 0x02002000
 APP_BASE = 0x02027000
 APP_LIMIT = 0x02069000                 # first settings sector: never written by this tool
 BOOTLOADER_BASE = 0x02078000
@@ -611,6 +617,75 @@ def do_flash(args):
 
 
 # ---------------------------------------------------------------------------------------------
+# dump: read-only flash backup through the ROM loader
+# ---------------------------------------------------------------------------------------------
+FLASH_REGIONS = [
+    (FLASH_BASE, PLATFORM_BASE, 'boot info'),
+    (PLATFORM_BASE, APP_BASE, 'platform (noos_mini)'),
+    (APP_BASE, APP_LIMIT, 'app'),
+    (APP_LIMIT, 0x02077000, 'settings'),
+    (0x02077000, BOOTLOADER_BASE, 'unknown (before bootloader)'),
+    (BOOTLOADER_BASE, FLASH_END, 'vendor bootloader'),
+]
+
+
+def do_dump(args):
+    start, end = args.start, args.end
+    if not (FLASH_BASE <= start < end <= FLASH_END and start % IngUsb.PAGE == 0 and end % IngUsb.PAGE == 0):
+        raise SystemExit('--start/--end must be 256-byte aligned within 0x%08X-0x%08X' % (FLASH_BASE, FLASH_END))
+    rom = [x for x in usb_devices() if x['mode'] == 'rom-isp']
+    if not rom:
+        raise SystemExit('no ING916 ROM loader (FFFF:FA2F) present; RECOVERY.md explains how to enter it')
+    d = rom[0]
+    print('ROM loader: %s %04x:%04x "%s" "%s"' % (d['sysname'], d['vid'], d['pid'], d['manufacturer'], d['product']))
+    ing = IngUsb(d)
+    try:
+        locked, why = ing.handshake()
+        if locked is None:
+            raise SystemExit('the ROM loader did not answer the INGCHIPS handshake (%s); nothing was read' % why)
+        if locked:
+            raise SystemExit('flash is read-protected; nothing was read')
+        if not ing.set_flash_qspi():
+            raise SystemExit('flash setup (#$fshst) failed; nothing was read')
+        reads = []
+        for n in (1, 2):
+            buf = bytearray()
+            for a in range(start, end, IngUsb.PAGE):
+                page = ing.read_page(a)
+                if len(page) < IngUsb.PAGE:
+                    raise SystemExit('\nshort read at 0x%08X (%d bytes); nothing was saved' % (a, len(page)))
+                buf += page[:IngUsb.PAGE]
+                progress('read %d' % n, a + IngUsb.PAGE - start, end - start)
+            reads.append(bytes(buf))
+    finally:
+        ing.close()
+
+    if reads[0] != reads[1]:
+        bad = [start + i for i in range(0, end - start, IngUsb.PAGE)
+               if reads[0][i:i + IngUsb.PAGE] != reads[1][i:i + IngUsb.PAGE]]
+        raise SystemExit('the two reads differ in %d pages (first 0x%08X); nothing was saved' % (len(bad), bad[0]))
+    data = reads[0]
+    path = args.output or time.strftime('gmk68_flash_0x%08X_%%Y%%m%%d-%%H%%M%%S.bin' % start)
+    if os.path.exists(path):
+        raise SystemExit('%s exists; not overwriting it' % path)
+    with open(path, 'wb') as f:
+        f.write(data)
+    print('saved %d bytes from 0x%08X to %s' % (len(data), start, path))
+    print('sha256 %s' % hashlib.sha256(data).hexdigest())
+    for lo, hi, name in FLASH_REGIONS:
+        lo, hi = max(lo, start), min(hi, end)
+        if lo >= hi:
+            continue
+        r = data[lo - start:hi - start]
+        erased = r.count(0xFF) * 100 // len(r)
+        print('  0x%08X-0x%08X %-28s %3d KB, %3d%% 0xFF' % (lo, hi - 1, name, len(r) // 1024, erased))
+    i = data.find(bytes.fromhex('12010002000000') + b'\x40\xb0\x36')
+    if i >= 0:
+        print('  USB device descriptor 36b0:%04x at 0x%08X' % (struct.unpack_from('<H', data, i + 10)[0], start + i))
+    print('Unplug the keyboard, remove the strap, and plug it in again to boot the firmware.')
+
+
+# ---------------------------------------------------------------------------------------------
 # list / probe
 # ---------------------------------------------------------------------------------------------
 def save_probe(devs, path):
@@ -951,6 +1026,9 @@ def main():
     dc.add_argument('capture', help='pcap/pcapng usbmon capture of a vendor update')
     dc.add_argument('-v', '--verbose', action='store_true')
     dc.add_argument('--width', type=int, default=40, help='payload bytes to show per message')
+    dm = sub.add_parser('dump')
+    dm.add_argument('--start', type=lambda x: int(x, 16), default=FLASH_BASE, help='first address (hex)')
+    dm.add_argument('--end', type=lambda x: int(x, 16), default=FLASH_END, help='end address, exclusive (hex)')
     f = sub.add_parser('flash')
     f.add_argument('file')
     f.add_argument('--yes', action='store_true', help='do not ask for confirmation')
@@ -963,7 +1041,7 @@ def main():
     if not 0 <= args.delay <= 1000:
         ap.error('--delay must be 0..1000')
     return {'list': do_list, 'probe': do_probe, 'bootloader': do_bootloader,
-            'flash': do_flash, 'selftest': do_selftest, 'blprobe': do_blprobe, 'decode': do_decode}[args.cmd](args) or 0
+            'flash': do_flash, 'dump': do_dump, 'selftest': do_selftest, 'blprobe': do_blprobe, 'decode': do_decode}[args.cmd](args) or 0
 
 
 if __name__ == '__main__':

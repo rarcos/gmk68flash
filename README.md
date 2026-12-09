@@ -16,6 +16,7 @@ only the ROM-loader path needs `pyusb` and libusb-1.0.
 ./gmk68flash.py bootloader                 # ask the firmware to jump to its USB bootloader, then dump its descriptors
 ./gmk68flash.py flash FIRMWARE.bin --dry-run   # validate the file and enter the bootloader, stop before writing
 ./gmk68flash.py flash FIRMWARE.bin             # flash it
+./gmk68flash.py dump                       # ROM loader only: back up the whole flash (read-only)
 ./gmk68flash.py selftest --p75 P75_APP.bin
 ```
 
@@ -86,7 +87,8 @@ from the header.
 
 Devices that speak the INGCHIPS ISP protocol (bulk EP 0x01/0x82) are flashed with that instead. That includes the ING916 ROM loader
 FFFF:FA2F, the hardware recovery route, which is entered by a boot strap on the chip, not by software. That path erases only the app area,
-writes, reads every page back, and launches.
+writes, reads every page back, and launches. `dump` reads the whole 512 KB flash through the same protocol (read-only, twice, saved only
+if both reads match). [RECOVERY.md](RECOVERY.md) explains how to enter the ROM loader on a GMK68.
 
 `decode CAPTURE` still prints `[Transport]`/`[CMD]` traffic from a usbmon pcap, if you ever want to compare with a real vendor update.
 
@@ -108,7 +110,8 @@ Other safeguards:
 | Stage 1: jump to bootloader | **Tested on your keyboard**: answered OK, re-enumerated as 36b0:33ff |
 | Bootloader transport check | **Tested on your keyboard** |
 | Vendor IAP (A0/A1/A4) | **Flashed your keyboard on 2026-12-05** with the P75 port's update file: header, 341 blocks and finish all OK; it came back as 36b0:3057 "PMO P75 Gaming Keyboard", VIA protocol 0x0C, 4 layers, updater channel present |
-| ROM loader (FFFF:FA2F) path | SDK protocol. Not tried on hardware |
+| ROM loader (FFFF:FA2F) path | SDK protocol. Not tried on hardware. Procedure and strap locations in [RECOVERY.md](RECOVERY.md) |
+| `dump` | Tested against a simulated ROM loader only |
 
 To leave the bootloader without flashing, unplug and replug the keyboard. The jump uses a RAM flag, so a power cycle boots the firmware.
 
@@ -118,7 +121,8 @@ To leave the bootloader without flashing, unplug and replug the keyboard. The ju
   you can get back to *a* stock firmware: `gmk68flash.py flash STOCK.bin`, or the vendor exe while the keyboard is in the
   bootloader. That is V102 for 3013, not necessarily what your board shipped with.
 * **If the port doesn't boot far enough to show up on USB, there is no software way back into the bootloader.** Recovery then needs the
-  ROM loader (boot strap) or SWD.
+  ROM loader (boot strap) or SWD. [RECOVERY.md](RECOVERY.md) shows where the straps are and how to test the path; it also takes the
+  backup the bootloader can't.
 * **Don't unplug during the write.** If a block fails, the tool tells you to re-run it while the bootloader is still running.
 
 ## TODO
