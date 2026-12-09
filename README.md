@@ -25,6 +25,7 @@ python3 swd_flash.py restore BACKUP        # write it back over SWD (app area by
 python3 swd_flash.py write-app APP.bin      # write a firmware (e.g. QMK) over SWD
 python3 swd_inspect.py FIRMWARE.elf        # where a running debug firmware is, and what it recorded (see RECOVERY.md)
 python3 via_test.py info|dump|get|set      # talk to QMK's VIA interface: keymap read, compare with the source, remap
+python3 gen_via_lighting.py QMK_TREE INFO_CONFIG_H   # write QMK via.json's lighting menu from a build
 ./gmk68flash.py selftest --p75 P75_APP.bin
 ```
 
@@ -126,6 +127,7 @@ Other safeguards:
 | `swd_dump.py` (SWD backup) | **Backed up your keyboard on 2026-12-09** with a Pico running debugprobe: 512 KB, two identical reads, app area identical to the P75 3057 image |
 | `swd_flash.py` (SWD write) | **Tested on your keyboard on 2026-12-09**: scratch sector written and erased, then the whole app area rewritten from the backup; it booted and typed normally. Then QMK written the same way: it boots and types |
 | `via_test.py` (QMK's VIA protocol) | **Tested on your keyboard on 2026-12-09** with QMK's `via` build: protocol 13, 4 layers, keymap identical to the source, remaps written and still there after a power cycle |
+| `gen_via_lighting.py` (VIA lighting menu) | **Used on your keyboard on 2026-12-09**: the generated menu works in the VIA app with QMK's `via` build, each effect showing only the controls it uses |
 | `swd_inspect.py` (debug a running firmware) | **Used on your keyboard on 2026-12-09** with QMK's `swddebug` build: found the platform assertion that stopped QMK's first boot |
 
 To leave the bootloader without flashing, unplug and replug the keyboard. The jump uses a RAM flag, so a power cycle boots the firmware.
