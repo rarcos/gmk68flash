@@ -43,13 +43,33 @@ class Rom:
     def __init__(self, target):
         from pyocd.core.target import Target
         self.t, self.Target = target, Target
+        self.pc0, exc = self._halt()
+        # In the ROM loader the core idles in mask-ROM code in thread mode. A previous swd_flash run leaves it on its
+        # own return BKPT. Seen on the GMK68: the ROM loader sometimes ends up in a HardFault, or is halted inside an
+        # interrupt handler. A system reset over SWD reruns the ROM boot with the straps still on and gets back to an
+        # idle loader, so try that once before giving up.
+        # A core running the app in thread mode (no straps) is left alone: a reset would only reboot the app.
+        if not self._idle(self.pc0, exc) and (self.pc0 < 0x00100000 or exc != 0):
+            print('core not idle in the ROM loader (PC 0x%08X, exception %d): resetting it over SWD' % (self.pc0, exc))
+            try:
+                self.t.reset(Target.ResetType.SYSRESETREQ)
+            except Exception as e:
+                print('reset failed: %s' % e)
+            time.sleep(1.5)
+            self.pc0, exc = self._halt()
+            print('after the reset: PC 0x%08X, exception %d' % (self.pc0, exc))
+        self.in_rom_loader = self._idle(self.pc0, exc)
+        self.t.write_memory_block8(STUB, b'\x00\xbe\x00\xbe')
+
+    def _halt(self):
         self.t.halt()
         if not self.t.is_halted():
             raise SystemExit('could not halt the core')
-        self.pc0 = self.t.read_core_register('pc')
-        # In the ROM loader the core runs mask-ROM code. A previous swd_flash run leaves it on its own return BKPT.
-        self.in_rom_loader = self.pc0 < 0x00100000 or self.pc0 in (STUB, STUB + 2)
-        self.t.write_memory_block8(STUB, b'\x00\xbe\x00\xbe')
+        return self.t.read_core_register('pc'), self.t.read_core_register('xpsr') & 0x1FF
+
+    @staticmethod
+    def _idle(pc, exc):
+        return (pc < 0x00100000 and exc == 0) or pc in (STUB, STUB + 2)
 
     def call(self, func, *args, timeout=5.0):
         t = self.t

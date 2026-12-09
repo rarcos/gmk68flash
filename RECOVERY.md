@@ -98,7 +98,8 @@ python3 swd_dump.py check    # identifies the chip, reads a few bytes; expect CP
 python3 swd_dump.py dump     # whole 512 KB, read twice, saved only if both reads match
 ```
 
-`swd_dump.py` attaches without halting or resetting the core, and only reads memory. Measured on the GMK68: DP IDR 0x2BA01477, CPUID
+`swd_dump.py` attaches without halting or resetting the core, and only reads memory. With `--halt` it halts the core first and
+leaves it halted, so the ROM loader can't do anything in the middle of the read; replug the keyboard afterwards. Measured on the GMK68: DP IDR 0x2BA01477, CPUID
 0x410FC241 (Cortex-M4), 512 KB read twice in 17 s at 1 MHz. The dump holds the platform, settings and vendor bootloader too, which no
 update file contains. Keep it safe.
 
@@ -124,6 +125,11 @@ python3 swd_flash.py write-app FIRMWARE.bin      # an app image, or an update fi
 Each write asks you to type `write`. It verifies every sector, stops at the first mismatch, and refuses the boot-info,
 platform and bootloader regions without `--allow-system`.
 
+Before writing, the tool checks that the core is idling in the ROM loader (mask-ROM code, thread mode). On the GMK68 it
+sometimes isn't: it has been found in a HardFault (PC 0x9C1800C0) and inside an interrupt handler (exception 47). In that case
+the tool resets the chip over SWD (SYSRESETREQ), which reruns the ROM boot with the straps still on, and checks again. Every
+write on 2026-12-09 after such a reset verified.
+
 The core is left halted afterwards. Remove the straps and the Pico wires, then replug the keyboard.
 
 Measured on the GMK68: flash status register 0x0200 (no write protection), about 280 ms per sector, 66 sectors (the whole
@@ -131,6 +137,22 @@ app area) in about 20 s.
 
 Keep the jumper wires short and firmly seated. Twice, a read after a long session failed with `No ACK` until the wires were redone. Reads
 are done twice and writes verified, so a bad link stops the tool instead of corrupting anything.
+
+**`No ACK` / `Target not detected` every time**, even straight after entering the ROM loader: check the Pico for a short. On
+2026-12-09 a solder bridge between pin 3 (GND) and pin 4 (GP2, SWCLK) on the Pico's header held the clock low; nothing
+answered until the header was resoldered. With everything unplugged, pins 3, 4 and 5 must not beep to each other.
+
+### 7. Debug a firmware that doesn't start
+
+Build QMK's `swddebug` keymap (`make zuoya/gmk68:swddebug`): it leaves GPIO3/4 out of the matrix, so SWD keeps working while it
+runs, and on any failure it records what happened in `ing916_crash` and stops. Write it with `write-app`, remove only the straps
+(keep the Pico wired), replug the keyboard, then:
+
+```sh
+python3 swd_inspect.py path/to/zuoya_gmk68_swddebug.elf   # registers with source lines, ing916_crash, QMK's matrix
+```
+
+This found the cause of QMK's first failed boot on the GMK68 (a platform assertion in the port's early allocator) in one run.
 
 ## What didn't work, and why
 

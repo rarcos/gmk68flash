@@ -22,6 +22,8 @@ see [RECOVERY.md](RECOVERY.md).
 ./gmk68flash.py dump --serial /dev/ttyUSB0 # same, through the ROM loader's UART (needs its TX pin, GPIO1)
 python3 swd_dump.py dump                   # back up the whole flash over SWD (read-only; works on the GMK68)
 python3 swd_flash.py restore BACKUP        # write it back over SWD (app area by default)
+python3 swd_flash.py write-app APP.bin      # write a firmware (e.g. QMK) over SWD
+python3 swd_inspect.py FIRMWARE.elf        # where a running debug firmware is, and what it recorded (see RECOVERY.md)
 ./gmk68flash.py selftest --p75 P75_APP.bin
 ```
 
@@ -121,7 +123,8 @@ Other safeguards:
 | ROM loader over USB (FFFF:FA2F) | **Fails on your keyboard**: never enumerates on Linux (error -71 / -32), on any port or hub |
 | `dump --serial` (ROM loader UART) | Tested against a simulated ROM loader; on the GMK68 the ROM's TX (GPIO1) isn't reachable |
 | `swd_dump.py` (SWD backup) | **Backed up your keyboard on 2026-12-09** with a Pico running debugprobe: 512 KB, two identical reads, app area identical to the P75 3057 image |
-| `swd_flash.py` (SWD write) | **Tested on your keyboard on 2026-12-09**: scratch sector written and erased, then the whole app area rewritten from the backup; it booted and typed normally |
+| `swd_flash.py` (SWD write) | **Tested on your keyboard on 2026-12-09**: scratch sector written and erased, then the whole app area rewritten from the backup; it booted and typed normally. Then QMK written the same way: it boots and types |
+| `swd_inspect.py` (debug a running firmware) | **Used on your keyboard on 2026-12-09** with QMK's `swddebug` build: found the platform assertion that stopped QMK's first boot |
 
 To leave the bootloader without flashing, unplug and replug the keyboard. The jump uses a RAM flag, so a power cycle boots the firmware.
 

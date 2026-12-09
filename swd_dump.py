@@ -26,14 +26,14 @@ REGIONS = [  # same layout as gmk68flash.py
 CHUNK = 0x1000
 
 
-def connect(freq):
+def connect(freq, halt=False):
     try:
         from pyocd.core.helpers import ConnectHelper
     except ImportError:
         raise SystemExit('needs pyOCD: pip install pyocd (a virtual environment is fine)')
     return ConnectHelper.session_with_chosen_probe(
         target_override='cortex_m', blocking=False,
-        options={'connect_mode': 'attach', 'frequency': freq, 'resume_on_disconnect': True})
+        options={'connect_mode': 'attach', 'frequency': freq, 'resume_on_disconnect': not halt})
 
 
 def hexs(b):
@@ -95,8 +95,10 @@ def main():
     ap.add_argument('cmd', choices=('check', 'dump'))
     ap.add_argument('-o', '--output', help='dump file (default gmk68_swd_flash_<date>.bin)')
     ap.add_argument('-f', '--frequency', type=int, default=1_000_000, help='SWD clock in Hz (default 1 MHz)')
+    ap.add_argument('--halt', action='store_true', help='halt the core and leave it halted (keeps the ROM loader from '
+                    'doing anything while reading; replug the keyboard afterwards)')
     args = ap.parse_args()
-    session = connect(args.frequency)
+    session = connect(args.frequency, args.halt)
     if session is None:
         raise SystemExit('no debug probe found')
     try:
@@ -106,6 +108,9 @@ def main():
                          'and that the keyboard is in the ROM loader)' % e)
     try:
         target = session.board.target
+        if args.halt:
+            target.halt()
+            print('core halted at PC 0x%08X' % target.read_core_register('pc'))
         dp = target.dp.dpidr.idr if hasattr(target.dp, 'dpidr') else 0
         if args.cmd == 'check':
             return do_check(target, dp)
