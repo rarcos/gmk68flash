@@ -33,6 +33,8 @@ Placeholders used in this file (give any path):
 * `FIRMWARE.bin`: an update file to flash, with its 128-byte header, e.g. the P75 port's update file.
 * `STOCK.bin`: a stock GMK68 update file, e.g. the GMK68 V102 firmware (header included).
 * `P75_APP.bin`: the original P75 app image without header, optional, used only by `selftest` to check the CRC tables.
+* `QMK_TREE`: a QMK checkout with the `zuoya/gmk68` keyboard, e.g. `../qmk_firmware`.
+* `INFO_CONFIG_H`: the header a QMK build generates, `QMK_TREE/.build/obj_zuoya_gmk68_via/src/info_config.h` after `make zuoya/gmk68:via`.
 
 Permissions: `sudo cp 50-gmk68flash.rules /etc/udev/rules.d/ && sudo udevadm control --reload`, then replug the keyboard.
 
