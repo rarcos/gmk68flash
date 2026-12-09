@@ -118,7 +118,7 @@ Other safeguards:
 | Discovery, descriptor dump | Run on your keyboard (`36b0:3057 RDMCTMZT / ZUOYA GMK68`) |
 | Stage 1: jump to bootloader | **Tested on your keyboard**: answered OK, re-enumerated as 36b0:33ff |
 | Bootloader transport check | **Tested on your keyboard** |
-| Vendor IAP (A0/A1/A4) | **Flashed your keyboard on 2026-12-05** with the P75 port's update file: header, 341 blocks and finish all OK; it came back as 36b0:3057 "PMO P75 Gaming Keyboard", VIA protocol 0x0C, 4 layers, updater channel present |
+| Vendor IAP (A0/A1/A4) | **Flashed your keyboard on 2026-12-05** with the P75 port's update file: header, 341 blocks and finish all OK; it came back as 36b0:3057 "PMO P75 Gaming Keyboard", VIA protocol 0x0C, 4 layers, updater channel present. On 2026-12-09 it flashed QMK too (`zuoya_gmk68_default_update.bin`, 123 blocks), entered from QMK with its `QK_BOOT` key; it came back as QMK |
 | Entering the ROM loader | **Tested on your keyboard** (GPIO0 strap + RS pad), see [RECOVERY.md](RECOVERY.md) |
 | ROM loader over USB (FFFF:FA2F) | **Fails on your keyboard**: never enumerates on Linux (error -71 / -32), on any port or hub |
 | `dump --serial` (ROM loader UART) | Tested against a simulated ROM loader; on the GMK68 the ROM's TX (GPIO1) isn't reachable |

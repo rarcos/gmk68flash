@@ -13,6 +13,12 @@ def symbols(elf):
     return {f[2]: int(f[0], 16) for f in (l.split() for l in out.splitlines()) if len(f) == 3}
 
 def where(elf, addr):
+    if 0x02078000 <= addr < 0x02080000:
+        return '  (vendor bootloader)'
+    if 0x02002000 <= addr < 0x02027000:
+        return '  (platform)'
+    if addr < 0x00100000:
+        return '  (mask ROM)'
     if not 0x02027000 <= addr < 0x02069000:
         return ''
     r = subprocess.run(['arm-none-eabi-addr2line', '-f', '-C', '-s', '-e', elf, hex(addr & ~1)], capture_output=True, text=True).stdout.split()
@@ -51,6 +57,15 @@ def main():
             print('  %-7s 0x%08X%s' % (r, regs[r], where(args.elf, regs[r])))
         print('  sp 0x%08X  msp 0x%08X  psp 0x%08X  xpsr 0x%08X (exception %d)  primask %d  control %d' % (
             regs['sp'], regs['msp'], regs['psp'], regs['xpsr'], regs['xpsr'] & 0x1FF, regs['primask'], regs['control']))
+        iser = t.read_memory_block32(0xE000E100, 2)
+        ispr = t.read_memory_block32(0xE000E200, 2)
+        en = [i for i in range(64) if (iser[i // 32] >> (i % 32)) & 1]
+        pend = [i for i in range(64) if (ispr[i // 32] >> (i % 32)) & 1]
+        print('  VTOR 0x%08X  SysTick CTRL 0x%08X' % (t.read32(0xE000ED08), t.read32(0xE000E010)))
+        print('  NVIC enabled IRQs: %s' % (' '.join(map(str, en)) or 'none'))
+        print('  NVIC pending IRQs: %s' % (' '.join(map(str, pend)) or 'none'))
+        if 'gmk68_boot_jump_step' in sym:
+            print('gmk68_boot_jump_step = %d' % t.read32(sym['gmk68_boot_jump_step']))
 
         c = struct.unpack('<18I', bytes(t.read_memory_block8(sym['ing916_crash'], 72)))
         magic, kind, count, frame, (cfsr, hfsr, mmfar, bfar, icsr), text, line = c[0], c[1], c[2], c[3:11], c[11:16], c[16], c[17]

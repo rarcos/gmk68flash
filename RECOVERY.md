@@ -153,6 +153,12 @@ python3 swd_inspect.py path/to/zuoya_gmk68_swddebug.elf   # registers with sourc
 ```
 
 This found the cause of QMK's first failed boot on the GMK68 (a platform assertion in the port's early allocator) in one run.
+It also shows when a firmware has left for the vendor bootloader (PC in 0x02078000-0x0207FFFF), the NVIC state, and
+`gmk68_boot_jump_step` from QMK's `bootloader_jump()`.
+
+Don't count on reading RAM after an RS reset to find out what a dead firmware was doing: on the GMK68,
+0x20006000-0x2000DFFF comes back random and the ROM clears 0x20002000-0x20005FFF. Debug the failure live with the
+`swddebug` build instead.
 
 ## What didn't work, and why
 
