@@ -4,7 +4,8 @@ A Linux USB flashing utility for the GMK68 (36b0:3057). It writes firmware in th
 `INGCHIPS` header followed by the app image), for example the P75 port's update file or a stock GMK68 firmware.
 It is a single Python 3 file. Flashing through the vendor bootloader needs nothing beyond the standard library;
 only the ROM-loader USB path needs `pyusb` and libusb-1.0. `swd_dump.py` backs up the whole flash over SWD (needs pyOCD and a
-debug probe; a Raspberry Pi Pico works), which is the recovery route that works on the GMK68: see [RECOVERY.md](RECOVERY.md).
+debug probe; a Raspberry Pi Pico works) and `swd_flash.py` writes it back. That is the recovery route that works on the GMK68:
+see [RECOVERY.md](RECOVERY.md).
 
 > **AI disclaimer.** This tool was developed with the help of AI (Anthropic's Claude), and so was this README. That includes
 > decoding the vendor protocols from the firmware and the updater, writing the code, and testing on one keyboard. Read and
@@ -20,6 +21,7 @@ debug probe; a Raspberry Pi Pico works), which is the recovery route that works 
 ./gmk68flash.py dump                       # ROM loader only: back up the whole flash (read-only)
 ./gmk68flash.py dump --serial /dev/ttyUSB0 # same, through the ROM loader's UART (needs its TX pin, GPIO1)
 python3 swd_dump.py dump                   # back up the whole flash over SWD (read-only; works on the GMK68)
+python3 swd_flash.py restore BACKUP        # write it back over SWD (app area by default)
 ./gmk68flash.py selftest --p75 P75_APP.bin
 ```
 
@@ -119,7 +121,7 @@ Other safeguards:
 | ROM loader over USB (FFFF:FA2F) | **Fails on your keyboard**: never enumerates on Linux (error -71 / -32), on any port or hub |
 | `dump --serial` (ROM loader UART) | Tested against a simulated ROM loader; on the GMK68 the ROM's TX (GPIO1) isn't reachable |
 | `swd_dump.py` (SWD backup) | **Backed up your keyboard on 2026-12-09** with a Pico running debugprobe: 512 KB, two identical reads, app area identical to the P75 3057 image |
-| Restoring over SWD | Not done yet |
+| `swd_flash.py` (SWD write) | **Tested on your keyboard on 2026-12-09**: scratch sector written and erased, then the whole app area rewritten from the backup; it booted and typed normally |
 
 To leave the bootloader without flashing, unplug and replug the keyboard. The jump uses a RAM flag, so a power cycle boots the firmware.
 
@@ -129,7 +131,7 @@ To leave the bootloader without flashing, unplug and replug the keyboard. The ju
   [RECOVERY.md](RECOVERY.md). If the port misbehaves but still enumerates, you can get back to *a* stock firmware:
   `gmk68flash.py flash STOCK.bin`, or the vendor exe while the keyboard is in the bootloader.
 * **If the port doesn't boot far enough to show up on USB, there is no software way back into the bootloader.** Recovery then needs the
-  ROM loader strap and SWD. Reading over SWD works; **writing over SWD isn't set up yet**, so the path isn't proven.
+  ROM loader strap and SWD, both tested on your keyboard: back up with `swd_dump.py`, write with `swd_flash.py`.
 * **Don't unplug during the write.** If a block fails, the tool tells you to re-run it while the bootloader is still running.
 
 ## TODO

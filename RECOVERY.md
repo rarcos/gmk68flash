@@ -5,11 +5,14 @@ the way back is the ING916's **ROM loader** (a download mode in the chip's mask 
 strap at reset and nothing else. While it runs, the chip runs no firmware, and its SWD pins are free for a debug probe.
 
 > **Status (2026-12-09), tested on one GMK68 (36b0:3057, running the P75 port):**
-> * **Works:** entering the ROM loader (strap + reset pad), and **reading the whole flash over SWD** with a Raspberry Pi Pico as the probe.
->   Two reads matched, and the app area was byte-identical to the firmware known to be on the keyboard.
+> * **Works, the whole recovery path:**
+>   * entering the ROM loader (strap + reset pad);
+>   * **reading the whole flash over SWD** with a Raspberry Pi Pico as the probe: two reads matched, and the app area was
+>     byte-identical to the firmware known to be on the keyboard;
+>   * **writing it over SWD**: a scratch sector was written and erased, then the whole app area (66 sectors) was erased and
+>     rewritten from the backup, and the keyboard booted and typed normally from it.
 > * **Doesn't work:** the ROM loader's own USB mode (FFFF:FA2F) never enumerates on Linux, and its UART is not on any pin the switch
 >   sockets reach. `gmk68flash.py dump` (USB or `--serial`) can't be used on this board.
-> * **Not done yet:** **writing** flash over SWD. Until restoring a firmware over SWD has worked once, the recovery path is not proven.
 
 ## How the ROM loader is entered (INGCHIPS documentation)
 
@@ -47,7 +50,7 @@ empty text editor: the Backspace column also sends Backspace and Enter. On the f
 
 * A multimeter, two 1 kΩ resistors (330 Ω–4.7 kΩ works) and jumper wires.
 * A **Raspberry Pi Pico** (RP2040; a Pico 2 works too) as the SWD probe, or any CMSIS-DAP probe or J-Link.
-* [pyOCD](https://pyocd.io) (`pip install pyocd`) and `swd_dump.py` from this repository.
+* [pyOCD](https://pyocd.io) (`pip install pyocd`), plus `swd_dump.py` (read) and `swd_flash.py` (write) from this repository.
 
 ## Procedure
 
@@ -102,10 +105,32 @@ update file contains. Keep it safe.
 Then remove every wire and replug the keyboard. Don't leave the Pico connected during normal use: its pins are on the Up/Down and Left
 columns.
 
-### 6. Restore (to do)
+### 6. Write or restore over SWD
 
-Writing flash over SWD needs a flash routine running on the chip: INGCHIPS's device pack, or the mask ROM's own flash functions
-(the ones `BSP/eflash.c` calls). Not set up yet.
+There is no ING916 pack in pyOCD's pack index, so `swd_flash.py` uses the chip's own mask-ROM flash routines (the ones the INGCHIPS SDK's
+`BSP/eflash.c` calls). It halts the core in the ROM loader and copies each 4 KB sector into RAM. Then it calls ROM
+`program_flash(dest, buf, size)` (0x00003B9B), with the return address on a BKPT instruction in RAM. The routine erases and programs
+the sector, and the tool reads it back after ROM `DCacheFlush`. The four routine addresses were checked against this chip's ROM:
+each is a function entry.
+
+```sh
+python3 swd_flash.py check                       # halts the core, calls a read-only ROM routine; writes nothing
+python3 swd_flash.py scratch-test                # writes a pattern to the unused, erased sector 0x02060000, erases it again
+python3 swd_flash.py restore BACKUP              # rewrites app sectors that differ from a swd_dump.py backup
+python3 swd_flash.py restore BACKUP --regions app,settings
+python3 swd_flash.py write-app FIRMWARE.bin      # an app image, or an update file (its 128-byte header is stripped)
+```
+
+Each write asks you to type `write`. It verifies every sector, stops at the first mismatch, and refuses the boot-info,
+platform and bootloader regions without `--allow-system`.
+
+The core is left halted afterwards. Remove the straps and the Pico wires, then replug the keyboard.
+
+Measured on the GMK68: flash status register 0x0200 (no write protection), about 280 ms per sector, 66 sectors (the whole
+app area) in about 20 s.
+
+Keep the jumper wires short and firmly seated. Twice, a read after a long session failed with `No ACK` until the wires were redone. Reads
+are done twice and writes verified, so a bad link stops the tool instead of corrupting anything.
 
 ## What didn't work, and why
 
