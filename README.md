@@ -28,7 +28,7 @@ python3 swd_usbtrace.py FIRMWARE.elf       # the ING916 port's USB event trace (
 python3 via_test.py info|dump|get|set      # talk to QMK's VIA interface: keymap read, compare with the source, remap
 python3 via_test.py keyscan [SECONDS]      # the GMK68 key scanner's counters, and its scan rate over SECONDS
 python3 via_test.py bootloader             # jump to the vendor bootloader from the host (QMK GMK68 builds)
-python3 gen_via_lighting.py QMK_TREE INFO_CONFIG_H   # write QMK via.json's lighting menu from a build
+python3 gen_via_lighting.py VIA_JSON INFO_CONFIG_H   # write the VIA definition's lighting menu from a build
 ./gmk68flash.py selftest --p75 P75_APP.bin
 ```
 
@@ -37,7 +37,11 @@ Placeholders used in this file (give any path):
 * `STOCK.bin`: a stock GMK68 update file, e.g. the GMK68 V102 firmware (header included).
 * `P75_APP.bin`: the original P75 app image without header, optional, used only by `selftest` to check the CRC tables.
 * `QMK_TREE`: a QMK checkout with the `zuoya/gmk68` keyboard, e.g. `../qmk_firmware`.
-* `INFO_CONFIG_H`: the header a QMK build generates, `QMK_TREE/.build/obj_zuoya_gmk68_via/src/info_config.h` after `make zuoya/gmk68:via`.
+* `USERSPACE`: the VIA userspace checkout (`qmk_userspace_via`) that holds the GMK68's `via` keymap. QMK's own tree has
+  no VIA keymaps; build it with `make zuoya/gmk68:via QMK_USERSPACE=USERSPACE` in `QMK_TREE`. `via_test.py dump`
+  reads the keymap from there too: set `QMK_USERSPACE`.
+* `VIA_JSON`: the GMK68's VIA definition for the QMK firmware, the file loaded in VIA's Design tab.
+* `INFO_CONFIG_H`: the header a QMK build generates, `QMK_TREE/.build/obj_zuoya_gmk68_via/src/info_config.h` after that build.
 
 Permissions: `sudo cp 50-gmk68flash.rules /etc/udev/rules.d/ && sudo udevadm control --reload`, then replug the keyboard.
 

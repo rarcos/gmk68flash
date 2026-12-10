@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the GMK68's VIA lighting menu into keyboards/zuoya/gmk68/via.json.
+"""Write the GMK68's VIA lighting menu into its VIA definition (a VIA JSON file).
 
 Effect numbers are the firmware's: QMK numbers only the enabled effects, in
 rgb_matrix_effects.inc order, so they are computed from a build's
@@ -13,15 +13,19 @@ info_config.h. Each effect is classified by what its QMK source reads:
   Random colors    random hue and saturation; colour settings unused
   Fixed colors     the effect's own colours (heat map, green rain)
 
-Usage: gen_via_lighting.py QMK_TREE INFO_CONFIG_H
-  INFO_CONFIG_H is a build's generated header, after `make zuoya/gmk68:via`:
+Usage: gen_via_lighting.py VIA_JSON INFO_CONFIG_H
+  VIA_JSON is the VIA definition to update; it is kept in neither QMK nor
+  the VIA userspace. INFO_CONFIG_H is the header the via build generates:
   QMK_TREE/.build/obj_zuoya_gmk68_via/src/info_config.h
-It rewrites the "menus" of QMK_TREE/keyboards/zuoya/gmk68/via.json and prints
-the effect list.
+It rewrites the "menus" of VIA_JSON and prints the effect list.
 """
 import json, re, sys
 
-qmk, cfg = sys.argv[1], sys.argv[2]
+p, cfg = sys.argv[1], sys.argv[2]
+# The QMK tree is the one the build ran in: INFO_CONFIG_H is under its .build.
+if '/.build/' not in cfg:
+    sys.exit('INFO_CONFIG_H must be the one under QMK_TREE/.build/')
+qmk = cfg[:cfg.index('/.build/')]
 
 NAMES = {
     'SOLID_COLOR': 'Solid Color', 'ALPHAS_MODS': 'Alphas/Mods (two colors)',
@@ -96,7 +100,6 @@ items = [
 ]
 menu = {'label': 'Lighting', 'content': [{'label': 'Backlight', 'content': items}]}
 
-p = qmk + '/keyboards/zuoya/gmk68/via.json'
 via = json.load(open(p))
 via['menus'] = [menu]
 open(p, 'w').write(json.dumps(via, indent=2) + '\n')

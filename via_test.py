@@ -2,7 +2,7 @@
 """Talk to the GMK68's QMK firmware over the VIA raw HID interface (usage page 0xFF60).
 
   via_test.py info                 protocol version, layer count, firmware version
-  via_test.py dump                 the whole dynamic keymap, decoded, compared with keymaps/via/keymap.c
+  via_test.py dump                 the whole dynamic keymap, decoded, compared with the via keymap's keymap.c
   via_test.py get L R C            one keycode
   via_test.py set L R C KEYCODE    write one keycode (hex like 0x0004 or a name like KC_A), then read it back
   via_test.py matrix SECONDS       print the live switch matrix whenever it changes (needs a VIA_INSECURE build;
@@ -11,7 +11,8 @@
                                    in one cycle); with SECONDS, the rates over that time
   via_test.py bootloader           jump to the vendor bootloader (36b0:33ff), for when the keys can't be used
 
-Keycode names and the expected keymap come from a QMK tree: $QMK_HOME, else ../qmk_firmware next to this script.
+Keycode names come from a QMK tree: $QMK_HOME, else ../qmk_firmware next to this script. The expected keymap (dump)
+comes from the VIA userspace that holds the via keymap: $QMK_USERSPACE.
 Needs read/write access to the keyboard's /dev/hidraw* (the desktop session usually has it).
 """
 import glob, os, re, select, sys, time
@@ -67,7 +68,9 @@ def cmd(*b):
     sys.exit('no answer to command 0x%02X' % b[0])
 
 def expected_keymap():
-    src = open(QMK + '/keyboards/zuoya/gmk68/keymaps/via/keymap.c').read()
+    if not os.environ.get('QMK_USERSPACE'):
+        sys.exit('dump compares with the via keymap: set QMK_USERSPACE to the VIA userspace checkout')
+    src = open(os.environ['QMK_USERSPACE'] + '/keyboards/zuoya/gmk68/keymaps/via/keymap.c').read()
     import json
     info = json.load(open(QMK + '/keyboards/zuoya/gmk68/keyboard.json'))
     layout = info['layouts']['LAYOUT_65_ansi']['layout']
