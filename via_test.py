@@ -7,6 +7,9 @@
   via_test.py set L R C KEYCODE    write one keycode (hex like 0x0004 or a name like KC_A), then read it back
   via_test.py matrix SECONDS       print the live switch matrix whenever it changes (needs a VIA_INSECURE build;
                                    otherwise QMK answers all zeros)
+  via_test.py keyscan [SECONDS]    the GMK68 key scanner's counters (cycles, entries, overflows, timeouts, most keys
+                                   in one cycle); with SECONDS, the rates over that time
+  via_test.py bootloader           jump to the vendor bootloader (36b0:33ff), for when the keys can't be used
 
 Keycode names and the expected keymap come from a QMK tree: $QMK_HOME, else ../qmk_firmware next to this script.
 Needs read/write access to the keyboard's /dev/hidraw* (the desktop session usually has it).
@@ -141,6 +144,36 @@ def main():
                 print('%s pressed: %s' % (time.strftime('%T'), ' '.join('[%d,%d]' % p for p in pressed) or '-'), flush=True)
                 prev = pressed
             time.sleep(0.05)
+    elif a[0] == 'keyscan':
+        keyscan(a[1:])
+    elif a[0] == 'bootloader':
+        bootloader()
+
+KEYSCAN_NAMES = ('cycles', 'entries', 'overflows', 'timeouts', 'max keys/cycle')
+
+def keyscan_counters():
+    out = []
+    for vid in range(2, 7):                            # custom channel 0, value ids 2-6
+        r = cmd(0x08, 0x00, vid)
+        if r[0] == 0xFF:
+            sys.exit('the firmware has no key scanner counters (GPIO-scanned build?)')
+        out.append(int.from_bytes(r[3:7], 'big'))
+    return out
+
+def keyscan(a):
+    t0, c0 = time.time(), keyscan_counters()
+    print('  '.join('%s %d' % kv for kv in zip(KEYSCAN_NAMES, c0)))
+    if a:
+        time.sleep(float(a[0]))
+        t1, c1 = time.time(), keyscan_counters()
+        dt = t1 - t0
+        print('over %.1f s: %.1f cycles/s (%.3f ms each), %.1f entries/s, %d overflows, %d timeouts, max keys/cycle %d'
+              % (dt, (c1[0] - c0[0]) / dt, dt * 1000 / max(1, c1[0] - c0[0]), (c1[1] - c0[1]) / dt,
+                 c1[2] - c0[2], c1[3] - c0[3], c1[4]))
+
+def bootloader():
+    cmd(0x0B, *b'GMK68BOOT')                           # id_bootloader_jump + the GMK68's guard
+    print('jumping: the keyboard leaves USB and comes back as 36b0:33ff in about a second')
 
 if __name__ == '__main__':
     main()
