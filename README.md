@@ -24,6 +24,7 @@ python3 swd_dump.py dump                   # back up the whole flash over SWD (r
 python3 swd_flash.py restore BACKUP        # write it back over SWD (app area by default)
 python3 swd_flash.py write-app APP.bin      # write a firmware (e.g. QMK) over SWD
 python3 swd_inspect.py FIRMWARE.elf        # where a running debug firmware is, and what it recorded (see RECOVERY.md)
+python3 swd_usbtrace.py FIRMWARE.elf       # the ING916 port's USB event trace (ING916_USB_TRACE builds)
 python3 via_test.py info|dump|get|set      # talk to QMK's VIA interface: keymap read, compare with the source, remap
 python3 via_test.py keyscan [SECONDS]      # the GMK68 key scanner's counters, and its scan rate over SECONDS
 python3 via_test.py bootloader             # jump to the vendor bootloader from the host (QMK GMK68 builds)
@@ -133,6 +134,7 @@ Other safeguards:
 | `via_test.py` (QMK's VIA protocol) | **Tested on your keyboard on 2026-12-09** with QMK's `via` build: protocol 13, 4 layers, keymap identical to the source, remaps written and still there after a power cycle. `keyscan` and `bootloader` used on 2026-12-09 with the key scanner build: 750 scans/s, 13 keys at once, no overflows; the bootloader came up as 36b0:33ff |
 | `gen_via_lighting.py` (VIA lighting menu) | **Used on your keyboard on 2026-12-09**: the generated menu works in the VIA app with QMK's `via` build, each effect showing only the controls it uses |
 | `swd_inspect.py` (debug a running firmware) | **Used on your keyboard on 2026-12-09** with QMK's `swddebug` build: found the platform assertion that stopped QMK's first boot |
+| `swd_usbtrace.py` (USB driver trace) | **Used on your keyboard on 2026-12-09** (as a scratch script, same decoding) with traced builds of QMK's `swddebug` keymap and the port's USB test: showed that the USB test's stalled first enumeration attempts never reached the driver |
 
 To leave the bootloader without flashing, unplug and replug the keyboard. The jump uses a RAM flag, so a power cycle boots the firmware.
 
