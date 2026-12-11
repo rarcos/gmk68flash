@@ -162,7 +162,7 @@ BLE_NAMES = ('connects', 'disconnects', 'last disconnect reason', 'resolve ok', 
              'adv starts', 'att reads other', 'last att read other', 'state')
 BLE_REJECTS = ('none', 'slot changed/off', 'just works outside pairing', 'paired outside pairing',
                'known host while pairing', 'not the slot\'s host', 'sm failed', 'no encryption in time')
-BLE_STATES = ('off', 'starting', 'no bond', 'reconnecting', 'pairing', 'connected', 'error')
+BLE_STATES = ('off', 'starting', 'no bond', 'reconnecting', 'pairing', 'connected', 'error', 'waiting for a key')
 
 def ble():
     for i, n in enumerate(BLE_NAMES):
