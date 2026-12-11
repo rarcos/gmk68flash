@@ -10,6 +10,7 @@
   via_test.py keyscan [SECONDS]    the GMK68 key scanner's counters (cycles, entries, overflows, timeouts, most keys
                                    in one cycle); with SECONDS, the rates over that time
   via_test.py ble                  the Bluetooth driver's counters (builds with GMK68_BLUETOOTH=yes)
+  via_test.py power                battery, power saving and BLE host thread counters (wireless builds)
   via_test.py bootloader           jump to the vendor bootloader (36b0:33ff), for when the keys can't be used
 
 Keycode names come from a QMK tree: $QMK_HOME, else ../qmk_firmware next to this script. The expected keymap (dump)
@@ -152,6 +153,8 @@ def main():
         keyscan(a[1:])
     elif a[0] == 'ble':
         ble()
+    elif a[0] == 'power':
+        power()
     elif a[0] == 'bootloader':
         bootloader()
 
@@ -178,6 +181,33 @@ def ble():
             extra = ' (%s)' % ' '.join('%d' % (v >> (8 * k) & 0xFF) for k in range(4))
         elif n == 'last host key' and v >= 0x80000000:
             extra = ' (%d)' % (v - (1 << 32))
+        else:
+            extra = ''
+        print('%-24s 0x%08x %d%s' % (n, v, v, extra))
+
+# gmk68_power.h, GMK68_PWR_ST_*
+POWER_NAMES = ('battery mV', 'level %', 'charge', 'USB power pin (GPIO30)', 'charge pin (GPIO23)', 'measurements',
+               'ADC raw', 'ADC flags', 'power state', 'lights off count', 'sleep count', 'host runs', 'host waits',
+               'host wake timeouts', 'host queue sends', 'host queue sends ISR', 'host event sets',
+               'host event sets ISR', 'host events created', 'host queues created', 'main loops', 'uptime ms')
+POWER_CHARGE = ('on battery', 'charging', 'full')
+POWER_STATES = ('active', 'lights off', 'sleep')
+
+def power():
+    for i, n in enumerate(POWER_NAMES):
+        r = cmd(0x08, 0x00, 0x08, i)                   # custom channel 0, value id 8, counter index
+        if r[0] == 0xFF:
+            sys.exit('the firmware has no power counters (not a wireless build?)')
+        v = int.from_bytes(r[4:8], 'big')
+        if n == 'charge' and v < len(POWER_CHARGE):
+            extra = ' (%s)' % POWER_CHARGE[v]
+        elif n == 'power state' and v < len(POWER_STATES):
+            extra = ' (%s)' % POWER_STATES[v]
+        elif n == 'ADC flags':
+            extra = ' (%s)' % ', '.join(f for b, f in ((1, 'factory calibration'), (2, 'calibrated voltage'),
+                                                          (4, 'last measurement timed out')) if v & b) if v else ''
+        elif n == 'level %' and v == 255:
+            extra = ' (not measured yet)'
         else:
             extra = ''
         print('%-24s 0x%08x %d%s' % (n, v, v, extra))
