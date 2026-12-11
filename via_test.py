@@ -9,6 +9,7 @@
                                    otherwise QMK answers all zeros)
   via_test.py keyscan [SECONDS]    the GMK68 key scanner's counters (cycles, entries, overflows, timeouts, most keys
                                    in one cycle); with SECONDS, the rates over that time
+  via_test.py ble                  the Bluetooth driver's counters (builds with GMK68_BLUETOOTH=yes)
   via_test.py bootloader           jump to the vendor bootloader (36b0:33ff), for when the keys can't be used
 
 Keycode names come from a QMK tree: $QMK_HOME, else ../qmk_firmware next to this script. The expected keymap (dump)
@@ -149,8 +150,37 @@ def main():
             time.sleep(0.05)
     elif a[0] == 'keyscan':
         keyscan(a[1:])
+    elif a[0] == 'ble':
+        ble()
     elif a[0] == 'bootloader':
         bootloader()
+
+# gmk68_ble.h, GMK68_BLE_ST_*
+BLE_NAMES = ('connects', 'disconnects', 'last disconnect reason', 'resolve ok', 'resolve fail', 'last resolve index',
+             'paired', 'reestablished', 'sm fails', 'last sm fail', 'rejects', 'last reject', 'last host key',
+             'kv puts', 'last put (key<<8|len)', 'sm_config fails', 'slot keys', 'kv keys 0-3', 'kv keys 4-7',
+             'adv starts', 'att reads other', 'last att read other', 'state')
+BLE_REJECTS = ('none', 'slot changed/off', 'just works outside pairing', 'paired outside pairing',
+               'known host while pairing', 'not the slot\'s host', 'sm failed', 'no encryption in time')
+BLE_STATES = ('off', 'starting', 'no bond', 'reconnecting', 'pairing', 'connected', 'error')
+
+def ble():
+    for i, n in enumerate(BLE_NAMES):
+        r = cmd(0x08, 0x00, 0x07, i)                   # custom channel 0, value id 7, counter index
+        if r[0] == 0xFF:
+            sys.exit('the firmware has no Bluetooth counters')
+        v = int.from_bytes(r[4:8], 'big')
+        if n == 'last reject' and v < len(BLE_REJECTS):
+            extra = ' (%s)' % BLE_REJECTS[v]
+        elif n == 'state' and v < len(BLE_STATES):
+            extra = ' (%s)' % BLE_STATES[v]
+        elif n in ('slot keys', 'kv keys 0-3', 'kv keys 4-7', 'last put (key<<8|len)'):
+            extra = ' (%s)' % ' '.join('%d' % (v >> (8 * k) & 0xFF) for k in range(4))
+        elif n == 'last host key' and v >= 0x80000000:
+            extra = ' (%d)' % (v - (1 << 32))
+        else:
+            extra = ''
+        print('%-24s 0x%08x %d%s' % (n, v, v, extra))
 
 KEYSCAN_NAMES = ('cycles', 'entries', 'overflows', 'timeouts', 'max keys/cycle')
 
