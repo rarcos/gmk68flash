@@ -11,6 +11,7 @@
                                    in one cycle); with SECONDS, the rates over that time
   via_test.py ble                  the Bluetooth driver's counters (builds with GMK68_BLUETOOTH=yes)
   via_test.py power                battery, power saving and BLE host thread counters (wireless builds)
+  via_test.py trace                the trace of the chip's last sleep (kept across a reset)
   via_test.py bootloader           jump to the vendor bootloader (36b0:33ff), for when the keys can't be used
 
 Keycode names come from a QMK tree: $QMK_HOME, else ../qmk_firmware next to this script. The expected keymap (dump)
@@ -155,6 +156,8 @@ def main():
         ble()
     elif a[0] == 'power':
         power()
+    elif a[0] == 'trace':
+        trace()
     elif a[0] == 'bootloader':
         bootloader()
 
@@ -191,9 +194,37 @@ POWER_NAMES = ('battery mV', 'level %', 'charge', 'USB power pin (GPIO30)', 'cha
                'host wake timeouts', 'host queue sends', 'host queue sends ISR', 'host event sets',
                'host event sets ISR', 'host events created', 'host queues created', 'main loops', 'uptime ms',
                'BLE controller heap free', '2.4G enters', '2.4G leaves', '2.4G alloc fails', '2.4G heap at enter',
-               '2.4G heap at leave')
+               '2.4G heap at leave', 'chip sleeps', 'chip sleep ms', 'chip wakes by key', 'chip wakes by USB',
+               'chip wakes by radio', 'PS sleeps', 'PS deep sleeps', 'PS refused', 'PS ms asleep',
+               'PS last wake GPIO', 'PS last wake other', 'PS irqs lost', 'PS max ticks')
 POWER_CHARGE = ('on battery', 'charging', 'full')
 POWER_STATES = ('active', 'lights off', 'sleep')
+
+# gmk68_power.c: the chip sleep's trace (stat indices 0x7F, 0x80-0xFF)
+TRACE_POINTS = {1: 'suppress (ticks asked)', 2: 'planned (ticks)', 3: 'pre_sleep (ticks)', 4: 'query', 5: 'allowed',
+                6: 'post_sleep', 7: 'wakeup (reason << 8 | mode)', 8: 'restored', 9: 'awake',
+                10: 'resumed (ticks slept)', 20: 'enter (ms)', 21: 'USB stopped (state before)',
+                22: 'wake sources set (ms)', 23: 'power saving on (ms)', 24: 'wait (ms)',
+                25: 'woken (1 key, 2 USB, 3 radio)', 26: 'power saving off (ms)', 27: 'matrix back (ms)',
+                28: 'USB back (ms)', 29: 'GPIO ISR (GPIO1 << 12 | GPIO0)', 30: 'wakeup cb (1 slept, 2 pending)'}
+TRACE_LEN = 128
+
+def trace():
+    def stat(i):
+        r = cmd(0x08, 0x00, 0x08, i)
+        if r[0] == 0xFF:
+            sys.exit('the firmware has no power counters (not a wireless build?)')
+        return int.from_bytes(r[4:8], 'big')
+    head = stat(0x7F)
+    if head == 0xFFFFFFFF:
+        sys.exit('no trace in RAM')
+    count, boots = head & 0xFFFFFF, head >> 24
+    n = min(count, TRACE_LEN)
+    print('trace: %d points, the last %d; %d boots since it began' % (count, n, boots))
+    for k in range(count - n, count):
+        v = stat(0x80 + k % TRACE_LEN)
+        p, val = v >> 24, v & 0xFFFFFF
+        print('%5d %-32s %d (0x%x)' % (k, TRACE_POINTS.get(p, 'point %d' % p), val, val))
 
 def power():
     for i, n in enumerate(POWER_NAMES):
