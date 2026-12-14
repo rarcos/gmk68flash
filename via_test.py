@@ -189,7 +189,9 @@ def ble():
 POWER_NAMES = ('battery mV', 'level %', 'charge', 'USB power pin (GPIO30)', 'charge pin (GPIO23)', 'measurements',
                'ADC raw', 'ADC flags', 'power state', 'lights off count', 'sleep count', 'host runs', 'host waits',
                'host wake timeouts', 'host queue sends', 'host queue sends ISR', 'host event sets',
-               'host event sets ISR', 'host events created', 'host queues created', 'main loops', 'uptime ms')
+               'host event sets ISR', 'host events created', 'host queues created', 'main loops', 'uptime ms',
+               'BLE controller heap free', '2.4G enters', '2.4G leaves', '2.4G alloc fails', '2.4G heap at enter',
+               '2.4G heap at leave')
 POWER_CHARGE = ('on battery', 'charging', 'full')
 POWER_STATES = ('active', 'lights off', 'sleep')
 
